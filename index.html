@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CBT Exam Guard Pro - Ujian Berbasis Komputer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body, html {
+      font-family: 'Inter', sans-serif;
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+      user-select: none;
+      touch-action: manipulation;
+    }
+
+    .admin-selectable {
+      -webkit-user-select: text;
+      -moz-user-select: text;
+      -ms-user-select: text;
+      user-select: text;
+    }
+
+    @media print {
+      body:not(.admin-printing) * { visibility: hidden !important; }
+      body:not(.admin-printing)::before {
+        content: "DILARANG MENCETAK ATAU MEMOTRET SOAL UJIAN!";
+        visibility: visible;
+        font-size: 24px;
+        font-weight: bold;
+        color: red;
+        text-align: center;
+        display: block;
+        margin-top: 50px;
+      }
+    }
+
+    .watermark-bg {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(15, 23, 42, 0.015),
+        rgba(15, 23, 42, 0.015) 110px,
+        rgba(37, 99, 235, 0.03) 110px,
+        rgba(37, 99, 235, 0.03) 220px
+      );
+    }
+
+    @keyframes pulse-red {
+      0%, 100% { opacity: 0.96; }
+      50% { opacity: 1; }
+    }
+    .security-overlay { animation: pulse-red 1.6s infinite; }
+
+    .question-watermark-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+      overflow: hidden;
+    }
+
+    .moving-watermark {
+      position: absolute;
+      font-weight: 900;
+      font-size: 1.15rem;
+      color: rgba(220, 38, 38, 0.14);
+      white-space: nowrap;
+      transform: rotate(-12deg);
+      transition: top 0.9s ease-in-out, left 0.9s ease-in-out;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      user-select: none;
+    }
+
+    .camera-blind-active {
+      filter: blur(25px) brightness(0.2) !important;
+      transition: filter 0.2s ease;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col antialiased watermark-bg">
+
+  <!-- TOAST NOTIFIKASI -->
+  <div id="toastBanner" class="fixed bottom-5 right-5 z-50 hidden max-w-sm w-full bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-slate-700 flex items-center gap-3 transition-all">
+    <i id="toastIcon" data-lucide="info" class="w-5 h-5 text-blue-400 flex-shrink-0"></i>
+    <p id="toastMessage" class="text-xs font-medium flex-grow"></p>
+    <button type="button" onclick="hideToast()" class="text-slate-400 hover:text-white p-1 rounded-lg">
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  <!-- SECURITY OVERLAY MODAL -->
+  <div id="securityScreen" class="fixed inset-0 bg-slate-950/95 z-50 hidden flex-col items-center justify-center p-6 text-center text-white security-overlay backdrop-blur-md">
+    <div class="bg-red-950/60 p-8 rounded-2xl border border-red-500/40 max-w-md w-full shadow-2xl">
+      <div class="w-16 h-16 bg-red-600/20 text-red-400 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/40">
+        <i data-lucide="shield-alert" class="w-10 h-10"></i>
+      </div>
+      <h2 class="text-2xl font-bold text-red-400 mb-2">PELANGGARAN DETEKSI!</h2>
+      <p id="securityReason" class="text-slate-200 text-sm mb-6 leading-relaxed">Terdeteksi upaya pindah tab/jendela, keluar layar penuh, atau menekan tombol papan ketik saat ujian.</p>
+      <div class="bg-red-950/80 rounded-xl p-4 mb-6 border border-red-800/60">
+        <p class="text-xs text-red-300 uppercase tracking-wider font-semibold mb-1">Sisa Kesempatan (Strike)</p>
+        <span id="strikeCounter" class="text-3xl font-extrabold text-red-400">3 / 3</span>
+      </div>
+      <button type="button" onclick="resumeExam()" class="w-full py-3 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl shadow-lg transition active:scale-95 flex items-center justify-center gap-2">
+        <i data-lucide="refresh-cw" class="w-5 h-5"></i>
+        Kembali ke Ujian &amp; Fullscreen
+      </button>
+    </div>
+  </div>
+
+  <!-- CONTAINER UTAMA -->
+  <div id="app" class="flex-grow flex flex-col">
+
+    <!-- TOP NAV -->
+    <nav id="roleNav" class="bg-slate-900 text-white px-4 sm:px-6 py-3 flex justify-between items-center text-xs shadow-md sticky top-0 z-30">
+      <div class="flex items-center gap-2.5 font-bold tracking-wide">
+        <div class="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/40 flex items-center justify-center">
+          <i data-lucide="shield" class="w-4 h-4 text-blue-400"></i>
+        </div>
+        <span>CBT EXAM GUARD PRO</span>
+      </div>
+      <div class="flex items-center gap-1 bg-slate-800 p-1 rounded-xl border border-slate-700">
+        <button type="button" id="btnRoleStudent" onclick="switchRole('student')" class="px-3 py-1.5 rounded-lg font-semibold transition bg-blue-600 text-white shadow">
+          Portal Siswa
+        </button>
+        <button type="button" id="btnRoleAdmin" onclick="switchRole('admin')" class="px-3 py-1.5 rounded-lg font-semibold transition text-slate-300 hover:text-white">
+          Portal Admin
+        </button>
+      </div>
+    </nav>
+
+    <!-- LOGIN SISWA -->
+    <section id="loginSection" class="flex-grow flex items-center justify-center p-4 sm:p-6">
+      <div class="bg-white p-6 sm:p-8 rounded-2xl shadow-xl max-w-md w-full border border-slate-200">
+        <div class="text-center mb-6">
+          <div class="w-14 h-14 bg-blue-600 text-white rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-md shadow-blue-500/25">
+            <i data-lucide="graduation-cap" class="w-8 h-8"></i>
+          </div>
+          <h1 class="text-2xl font-bold text-slate-800">Login Peserta Ujian</h1>
+          <p class="text-xs text-slate-500 mt-1">Mode Terkunci: Anti-Pindah Tab &amp; Keyboard Nonaktif</p>
+        </div>
+
+        <div class="bg-red-50 border border-red-200 rounded-xl p-3.5 mb-5 text-xs text-red-900 flex items-start gap-2.5">
+          <i data-lucide="lock" class="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5"></i>
+          <div class="leading-relaxed">
+            <span class="font-bold block mb-1 text-red-700">ATURAN KETAT ANTI-NYONTEK:</span>
+            &bull; Dilarang berpindah tab/aplikasi atau keluar mode layar penuh (<strong>Fullscreen</strong>).<br>
+            &bull; Input papan ketik (<strong>Keyboard</strong>) dinonaktifkan selama ujian berlangsung.<br>
+            &bull; Batas maksimal pelanggaran: <strong>3x Strike</strong> — ujian otomatis dikumpulkan.
+          </div>
+        </div>
+
+        <form id="loginForm" onsubmit="handleStartExam(event)" class="space-y-4">
+          <div>
+            <label for="studentName" class="block text-xs font-semibold uppercase text-slate-600 mb-1">Nama Peserta</label>
+            <input type="text" id="studentName" required placeholder="Contoh: Budi Santoso" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 outline-none text-sm transition">
+          </div>
+          <div>
+            <label for="studentId" class="block text-xs font-semibold uppercase text-slate-600 mb-1">Nomor Ujian / NISN</label>
+            <input type="text" id="studentId" required placeholder="Contoh: 20261099" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 outline-none text-sm transition">
+          </div>
+          <div>
+            <label for="examSubject" class="block text-xs font-semibold uppercase text-slate-600 mb-1">Mata Pelajaran</label>
+            <select id="examSubject" required class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 outline-none text-sm bg-white transition">
+              <option value="Informatika &amp; Berpikir Komputasional" selected>Informatika &amp; Berpikir Komputasional</option>
+              <option value="Sains Data &amp; Literasi Digital">Sains Data &amp; Literasi Digital</option>
+            </select>
+          </div>
+          <div>
+            <label for="examToken" class="block text-xs font-semibold uppercase text-slate-600 mb-1">
+              Token Ujian (Token: <span class="text-blue-600 font-bold">CBT2026</span>)
+            </label>
+            <input type="text" id="examToken" required value="CBT2026" placeholder="Masukkan Token" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 outline-none text-sm font-mono uppercase transition">
+          </div>
+
+          <div id="loginError" class="hidden text-xs text-red-600 bg-red-50 border border-red-200 p-2.5 rounded-xl text-center font-medium"></div>
+
+          <button type="submit" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-lg shadow-blue-600/30 transition active:scale-95 flex items-center justify-center gap-2 mt-2">
+            <i data-lucide="play-circle" class="w-5 h-5"></i>
+            Mulai Ujian Sekarang
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- LOGIN ADMIN SECTION -->
+    <section id="adminLoginSection" class="hidden flex-grow flex items-center justify-center p-4 sm:p-6">
+      <div class="bg-white p-6 sm:p-8 rounded-2xl shadow-xl max-w-md w-full border border-slate-200">
+        <div class="text-center mb-6">
+          <div class="w-14 h-14 bg-slate-900 text-white rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-md">
+            <i data-lucide="user-cog" class="w-8 h-8"></i>
+          </div>
+          <h1 class="text-2xl font-bold text-slate-800">Login Administrator</h1>
+          <p class="text-xs text-slate-500 mt-1">Portal Pengawasan &amp; Rekap Hasil Ujian</p>
+        </div>
+
+        <form id="adminLoginForm" onsubmit="handleAdminLogin(event)" class="space-y-4">
+          <div>
+            <label for="adminPassword" class="block text-xs font-semibold uppercase text-slate-600 mb-1">
+              Password Admin (Default: <span class="text-slate-900 font-bold">admin123</span>)
+            </label>
+            <input type="password" id="adminPassword" required placeholder="Masukkan Password Admin" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-slate-800 outline-none text-sm transition">
+          </div>
+          <div id="adminLoginError" class="hidden text-xs text-red-600 bg-red-50 border border-red-200 p-2.5 rounded-xl text-center font-medium"></div>
+
+          <button type="submit" class="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl shadow-lg transition active:scale-95 flex items-center justify-center gap-2">
+            <i data-lucide="log-in" class="w-5 h-5"></i>
+            Masuk ke Portal Admin
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- DASHBOARD ADMIN -->
+    <section id="adminDashboardSection" class="hidden flex-grow p-4 sm:p-6 max-w-7xl mx-auto w-full flex-col space-y-6 admin-selectable">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
+        <div>
+          <h1 class="text-xl sm:text-2xl font-bold text-slate-800 flex items-center gap-2">
+            <i data-lucide="layout-dashboard" class="w-6 h-6 text-blue-600"></i>
+            Dashboard Pengawasan &amp; Rekap Nilai
+          </h1>
+          <p class="text-xs text-slate-500 mt-1">Pantau nilai peserta, statistik ujian, dan catatan pelanggaran secara real-time.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="exportToCSV()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="download" class="w-4 h-4"></i> Ekspor CSV
+          </button>
+          <button type="button" onclick="printReport()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="printer" class="w-4 h-4"></i> Cetak Laporan
+          </button>
+          <button type="button" onclick="clearAllData()" class="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-xl text-xs font-bold transition flex items-center gap-1.5">
+            <i data-lucide="trash-2" class="w-4 h-4"></i> Reset Data
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+          <div class="w-12 h-12 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center flex-shrink-0">
+            <i data-lucide="users" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <span class="text-xs text-slate-500 font-medium block">Total Peserta Ujian</span>
+            <span id="statTotalStudents" class="text-2xl font-bold text-slate-800">0</span>
+          </div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+          <div class="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center flex-shrink-0">
+            <i data-lucide="calculator" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <span class="text-xs text-slate-500 font-medium block">Rata-Rata Nilai</span>
+            <span id="statAvgScore" class="text-2xl font-bold text-slate-800">0</span>
+          </div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+          <div class="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center flex-shrink-0">
+            <i data-lucide="trending-up" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <span class="text-xs text-slate-500 font-medium block">Nilai Tertinggi</span>
+            <span id="statHighestScore" class="text-2xl font-bold text-slate-800">0</span>
+          </div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+          <div class="w-12 h-12 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center flex-shrink-0">
+            <i data-lucide="trending-down" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <span class="text-xs text-slate-500 font-medium block">Nilai Terendah</span>
+            <span id="statLowestScore" class="text-2xl font-bold text-slate-800">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="printArea" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+        <div class="p-4 border-b border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-50">
+          <div class="relative w-full sm:w-80 no-print">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+            <input type="text" id="searchStudent" oninput="filterAdminTable()" placeholder="Cari Nama, NISN, atau Mapel..." class="w-full pl-9 pr-4 py-2 bg-white rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-500 outline-none">
+          </div>
+          <div class="text-xs text-slate-500 font-medium">
+            Menampilkan <span id="recordCount" class="font-bold text-slate-800">0</span> hasil ujian
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 text-xs uppercase font-bold border-b border-slate-200">
+                <th class="p-4">Peserta</th>
+                <th class="p-4">Mata Pelajaran</th>
+                <th class="p-4 text-center">Benar / Salah</th>
+                <th class="p-4 text-center">Nilai Akhir</th>
+                <th class="p-4">Pelanggaran (Strike)</th>
+                <th class="p-4">Waktu Selesai</th>
+                <th class="p-4 text-center no-print">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="adminResultTableBody" class="divide-y divide-slate-200 text-xs text-slate-700 font-medium"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- AREA UJIAN SISWA -->
+    <section id="examSection" class="hidden flex-grow flex-col">
+      <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-20 shadow-sm">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="bg-blue-100 text-blue-700 px-2.5 py-1.5 rounded-lg font-bold text-xs uppercase tracking-wide flex-shrink-0">CBT Lock</div>
+          <div class="truncate">
+            <h2 id="dispStudentName" class="font-bold text-slate-800 text-sm leading-tight truncate">Nama Peserta</h2>
+            <p id="dispStudentSubj" class="text-xs text-slate-500 truncate">Mata Pelajaran: -</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+          <div class="flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 px-3 py-1.5 rounded-xl font-mono text-sm font-bold shadow-inner">
+            <i data-lucide="clock" class="w-4 h-4 animate-pulse"></i>
+            <span id="timerDisplay">30:00</span>
+          </div>
+          <button type="button" onclick="toggleVirtualKeyboard()" class="p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+            <i data-lucide="keyboard" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">V-Keyboard</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="flex-grow p-4 sm:p-6 max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-4 gap-6">
+        <div id="questionCardBox" class="lg:col-span-3 flex flex-col bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden relative">
+
+          <div class="question-watermark-overlay">
+            <div id="movingWatermarkText" class="moving-watermark">
+              WATERMARK UJIAN RESMI<br>
+              <span id="wmStudentData">PESERTA - 2026</span>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 border-b border-slate-200 px-6 py-3 flex items-center justify-between text-sm z-10">
+            <span class="font-bold text-slate-700">Soal No. <span id="currentQuestionNum" class="text-blue-600">1</span> / 50</span>
+            <span class="text-xs bg-red-100 text-red-700 px-3 py-1 rounded-full font-bold flex items-center gap-1">
+              <i data-lucide="lock" class="w-3.5 h-3.5"></i> Tab Lock &amp; Keyboard Off
+            </span>
+          </div>
+
+          <div class="p-6 flex-grow flex flex-col justify-between z-10 relative">
+            <div>
+              <div id="questionText" class="text-slate-800 font-semibold text-base sm:text-lg mb-6 leading-relaxed whitespace-pre-line"></div>
+              <div id="optionsContainer" class="space-y-3"></div>
+            </div>
+
+            <!-- VIRTUAL KEYBOARD PANEL -->
+            <div id="virtualKeyboardPanel" class="hidden mt-6 p-4 bg-slate-100 border border-slate-200 rounded-xl">
+              <div class="flex justify-between items-center mb-2">
+                <span class="text-xs font-semibold text-slate-600">Catatan Singkat (Klik Layar Saja)</span>
+                <button type="button" onclick="toggleVirtualKeyboard()" class="text-xs font-semibold text-red-600 hover:underline">Tutup</button>
+              </div>
+              <textarea id="vkTargetInput" rows="2" class="w-full p-2.5 text-sm bg-white border border-slate-300 rounded-xl outline-none mb-3 text-slate-800" placeholder="Gunakan tombol di bawah (keyboard fisik diblokir)..." readonly></textarea>
+              <div id="vkKeys" class="grid grid-cols-7 sm:grid-cols-10 gap-1.5 text-center font-bold text-xs"></div>
+            </div>
+
+            <!-- NAVIGASI BAWAH -->
+            <div class="pt-6 border-t border-slate-100 mt-6 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2">
+                <button type="button" id="btnPrev" onclick="navigateQuestion(-1)" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-sm transition flex items-center gap-1.5 disabled:opacity-40">
+                  <i data-lucide="chevron-left" class="w-4 h-4"></i> Sebelumnya
+                </button>
+                <button type="button" id="btnNext" onclick="navigateQuestion(1)" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold text-sm shadow-md transition flex items-center gap-1.5 disabled:opacity-40">
+                  Berikutnya <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <button type="button" id="btnFlag" onclick="toggleFlag()" class="px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-300 rounded-xl font-semibold text-sm transition flex items-center gap-1.5">
+                  <i data-lucide="flag" class="w-4 h-4"></i>
+                  <span id="flagText">Ragu-ragu</span>
+                </button>
+                <button type="button" onclick="confirmSubmitExam()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm shadow-md transition flex items-center gap-1.5 active:scale-95">
+                  <i data-lucide="check-circle" class="w-4 h-4"></i> Selesai Ujian
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between">
+          <div>
+            <h3 class="font-bold text-slate-800 text-sm mb-1 flex items-center gap-2">
+              <i data-lucide="grid" class="w-4 h-4 text-blue-600"></i>
+              Navigasi Soal (50 Soal)
+            </h3>
+            <p class="text-xs text-slate-500 mb-4">Klik nomor untuk melompat.</p>
+
+            <div id="questionGrid" class="grid grid-cols-5 gap-2 max-h-80 overflow-y-auto p-1"></div>
+          </div>
+
+          <div class="border-t border-slate-100 pt-4 mt-6 space-y-2 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="w-3.5 h-3.5 bg-blue-600 rounded"></span>
+              <span class="text-slate-600">Sudah Dijawab</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-3.5 h-3.5 bg-amber-400 rounded"></span>
+              <span class="text-slate-600">Ragu-ragu</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-3.5 h-3.5 bg-slate-100 border border-slate-300 rounded"></span>
+              <span class="text-slate-600">Belum Dijawab</span>
+            </div>
+          </div>
+        </div>
+      </main>
+    </section>
+
+    <!-- HASIL UJIAN SISWA -->
+    <section id="resultSection" class="hidden flex-grow flex items-center justify-center p-4 sm:p-6">
+      <div class="bg-white p-6 sm:p-8 rounded-2xl shadow-xl max-w-lg w-full border border-slate-200">
+        <div class="text-center mb-6">
+          <div class="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3">
+            <i data-lucide="award" class="w-10 h-10"></i>
+          </div>
+          <h2 class="text-2xl font-bold text-slate-800">Ujian Selesai!</h2>
+          <p class="text-xs text-slate-500 mt-1">Hasil dan ringkasan ujian telah tersimpan.</p>
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 mb-6 text-center">
+          <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1">Skor Akhir Anda</span>
+          <span id="finalScore" class="text-5xl font-extrabold text-blue-600">0</span>
+          <span class="text-slate-400 font-bold text-lg"> / 100</span>
+
+          <div class="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-slate-200 text-xs">
+            <div>
+              <span class="text-slate-500 block">Jawaban Benar</span>
+              <span id="correctCount" class="text-base font-bold text-emerald-600">0</span>
+            </div>
+            <div>
+              <span class="text-slate-500 block">Jawaban Salah</span>
+              <span id="wrongCount" class="text-base font-bold text-red-600">0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mb-6">
+          <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+            <i data-lucide="shield-alert" class="w-4 h-4 text-amber-500"></i>
+            Catatan Keamanan (Security Log)
+          </h4>
+          <div id="securityLogList" class="bg-slate-900 text-slate-300 text-xs font-mono p-3 rounded-xl max-h-36 overflow-y-auto space-y-1 border border-slate-800"></div>
+        </div>
+
+        <button type="button" onclick="location.reload()" class="w-full py-3 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl shadow-lg transition flex items-center justify-center gap-2">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Kembali ke Halaman Utama
+        </button>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- MODAL KONFIRMASI SUBMIT -->
+  <div id="submitModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 text-center border border-slate-200">
+      <div class="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-3">
+        <i data-lucide="help-circle" class="w-6 h-6"></i>
+      </div>
+      <h3 class="text-lg font-bold text-slate-800 mb-2">Kumpulkan Jawaban?</h3>
+      <p class="text-xs text-slate-500 mb-6 leading-relaxed">Pastikan Anda telah memeriksa seluruh jawaban sebelum menyelesaikan ujian.</p>
+
+      <div class="flex gap-3">
+        <button type="button" onclick="closeSubmitModal()" class="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-sm transition">
+          Batal
+        </button>
+        <button type="button" onclick="submitExam()" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold text-sm transition shadow-md">
+          Ya, Kumpulkan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const EXAM_TOKEN = "CBT2026";
+    const ADMIN_PASS = "admin123";
+    const MAX_STRIKES = 3;
+    const EXAM_DURATION_SEC = 30 * 60;
+    const STORAGE_KEY = "cbt_exam_guard_pro_results_v3";
+
+    // --- DATABASE 50 SOAL LENGKAP ---
+    const examQuestions = [
+      { id: 1, question: "Sebuah perusahaan logistik ingin memprediksi waktu tempuh pengiriman berdasarkan data lalu lintas historis, cuaca, dan jenis kendaraan. Jika tim pengembang langsung melatih model tanpa memecah variabel cuaca menjadi kategori spesifik seperti hujan lebat atau kabut tebal, akurasi prediksi menurun drastis. Langkah berpikir komputasional awal yang terlewat oleh tim tersebut adalah...", options: ["Melakukan abstraksi terhadap fitur tidak relevan", "Mendekomposisi variabel kompleks menjadi komponen terukur", "Menyusun algoritma regresi linier berganda secara langsung", "Mengabaikan pola musiman pada data lalu lintas", "Menguji model menggunakan dataset validasi eksternal"], answer: 1 },
+      { id: 2, question: "Dalam membangun sistem prediksi kelulusan siswa tepat waktu, seorang analis menemukan bahwa atribut 'warna kesukaan siswa' dan 'nomor sepatu' ikut dimasukkan ke dalam dataset pelatihan model decision tree. Hal ini menyebabkan pohon keputusan menjadi terlalu dalam namun gagal memprediksi data baru secara akurat. Tindakan korektif berbasis prinsip abstraksi yang paling tepat dilakukan adalah...", options: ["Menambah kedalaman maksimum pohon keputusan secara manual", "Mengumpulkan lebih banyak data warna kesukaan siswa", "Menghapus atribut yang tidak berkorelasi dengan kelulusan", "Mengubah algoritma menjadi jaringan saraf tiruan dalam", "Mengganti seluruh data numerik menjadi data kategorikal"], answer: 2 },
+      { id: 3, question: "Sebuah toko ritel daring mengamati lonjakan penjualan payung dan jas hujan setiap bulan November hingga Februari selama lima tahun terakhir. Manajer operasional berencana menggunakan tren ini untuk mengatur stok gudang otomatis berbasis kecerdasan artifisial pada kuartal keempat tahun depan. Evaluasi yang paling tepat terhadap strategi pengambilan keputusan berbasis pengenalan pola tersebut adalah...", options: ["Sangat valid karena memanfaatkan pola musiman berulang", "Kurang tepat karena mengabaikan fluktuasi harga saham", "Tidak efektif tanpa menggunakan komputasi kuantum penuh", "Berisiko tinggi karena data lima tahun terlalu sedikit", "Keliru karena penjualan payung bersifat acak murni"], answer: 0 },
+      { id: 4, question: "Seorang siswa merancang algoritma prediksi harga rumah menggunakan teknik regresi. Ia menyadari bahwa beberapa data memiliki nilai luas tanah sebesar 50.000 meter persegi di tengah kota yang padat akibat kesalahan input operator, sehingga garis regresi tertarik jauh ke atas. Langkah prapemrosesan data yang harus segera diterapkan siswa tersebut sebelum melatih ulang model adalah...", options: ["Melakukan normalisasi nilai fitur ke rentang nol-satu", "Menghapus atau memperbaiki pencilan pada dataset pelatihan", "Menggandakan jumlah baris data harga rumah murah", "Mengubah target prediksi menjadi klasifikasi biner sederhana", "Menonaktifkan fungsi aktivasi pada lapisan tersembunyi model"], answer: 1 },
+      { id: 5, question: "[C5] Tim pengembang aplikasi kesehatan melatih model prediksi risiko diabetes menggunakan data pasien dari satu rumah sakit khusus lansia. Ketika aplikasi dirilis untuk masyarakat umum berusia 20–30 tahun, sistem sering memberikan peringatan risiko tinggi yang keliru pada pengguna sehat. Kelemahan mendasar dalam perancangan sistem prediksi tersebut terletak pada...", options: ["Pemilihan bahasa pemrograman yang kurang efisien memori", "Kurangnya kapasitas penyimpanan server basis data awan", "Terlalu sedikitnya lapisan tersembunyi pada arsitektur jaringan", "Penggunaan metrik akurasi alih-alih waktu komputasi proses", "Bias representasi pada dataset pelatihan yang digunakan"], answer: 4 },
+      { id: 6, question: "[C6] Anda diminta merancang sistem prediksi kemacetan jalan tol saat arus mudik Lebaran menggunakan pendekatan berpikir komputasional. Data yang tersedia meliputi jumlah kendaraan masuk gerbang tol, kapasitas lajur, cuaca, dan jadwal libur nasional. Rancangan alur pemrosesan data paling optimal yang harus Anda susun sebelum tahap pemodelan prediktif adalah...", options: ["Latih model langsung lalu bersihkan data salah", "Gabungkan semua data mentah tanpa penyaringan fitur", "Dekomposisi sumber data, saring anomali, ekstrak pola", "Hapus variabel cuaca agar komputasi berjalan cepat", "Gunakan rata-rata tahun lalu sebagai hasil akhir"], answer: 2 },
+      { id: 7, question: "[C4] Model prediksi churn (berhenti berlangganan) pada layanan streaming musik menunjukkan akurasi sebesar 98% pada data latih, tetapi hanya mencapai 54% saat diuji pada data pelanggan bulan berjalan. Setelah dianalisis, ternyata 95% pelanggan dalam dataset latih adalah pengguna aktif yang tidak pernah berhenti berlangganan. Fenomena kegagalan prediksi ini disebabkan oleh...", options: ["Ketidakseimbangan kelas dan terjadinya overfitting pada model", "Kecepatan prosesor server yang mengalami penurunan performa", "Kurangnya jumlah epok saat proses pelatihan berlangsung", "Terlalu banyaknya fitur kategori yang dihapus sistem", "Penggunaan algoritma pembelajaran tak terawasi secara keliru"], answer: 0 },
+      { id: 8, question: "[C5] Dalam memprediksi penyebaran penyakit demam berdarah di suatu kabupaten, peneliti membandingkan model Linear Regression dan Random Forest. Hasil menunjukkan Random Forest lebih akurat menangkap interaksi non-linier antara curah hujan, kepadatan penduduk, dan angka bebas jentik, meski waktu komputasinya sedikit lebih lama. Keputusan teknis terbaik untuk sistem peringatan dini dinas kesehatan adalah...", options: ["Memilih Linear Regression demi menghemat daya listrik", "Mengandalkan perkiraan manual petugas lapangan tanpa model", "Membatalkan penggunaan model karena komputasi terlalu lambat", "Menggunakan Random Forest karena akurasi interaksi krusial", "Menghapus variabel curah hujan agar regresi linier"], answer: 3 },
+      { id: 9, question: "[C4] Sebuah aplikasi pertanian cerdas memprediksi waktu panen padi dengan membagi masalah besar menjadi sub-masalah: pemantauan kelembapan tanah, analisis citra daun, dan pencatatan suhu harian. Setiap sub-masalah dikerjakan oleh modul algoritma terpisah sebelum digabungkan menjadi skor kesiapan panen. Penerapan pilar berpikir komputasional yang paling dominan dalam arsitektur sistem ini adalah...", options: ["Abstraksi untuk menyembunyikan kerumitan perangkat keras sensor", "Generalisasi solusi untuk diterapkan pada tanaman jagung", "Pengenalan pola untuk mendeteksi hama wereng cokelat", "Evaluasi algoritma untuk mengukur kompleksitas waktu eksekusi", "Dekomposisi untuk memecah sistem kompleks menjadi modular"], answer: 4 },
+      { id: 10, question: "[C3] Seorang pengembang membuat fungsi Python untuk memprediksi konsumsi listrik harian berdasarkan suhu udara menggunakan persamaan y=2.5x+15, di mana x adalah suhu dalam Celsius dan y adalah kWh. Jika sistem sensor mencatat suhu rata-rata hari ini sebesar 32°C, keluaran prediksi yang dihasilkan oleh fungsi tersebut adalah...", options: ["80 kWh berdasarkan perkalian suhu dengan konstanta", "90 kWh setelah dikurangi faktor koreksi kelembapan", "95 kWh sesuai perhitungan persamaan linier tersebut", "105 kWh dengan penambahan beban puncak malam", "75 kWh karena pembulatan ke bawah otomatis"], answer: 2 },
+      { id: 11, question: "[C5] Sebuah platform e-commerce menggunakan model prediksi untuk merekomendasikan produk kepada pembeli. Namun, pengguna mengeluh karena terus-menerus ditawari barang yang baru saja mereka beli kemarin, seperti mesin cuci atau kulkas. Perbaikan logika algoritmik yang paling tepat untuk mengatasi masalah relevansi rekomendasi ini adalah...", options: ["Menambahkan aturan pengecualian untuk kategori barang tahan lama", "Meningkatkan frekuensi tampilan iklan produk elektronik besar", "Menghapus seluruh riwayat transaksi pengguna setiap minggu", "Mengacak urutan rekomendasi tanpa mempertimbangkan riwayat klik", "Mengganti algoritma prediksi dengan pencarian kata kunci"], answer: 0 },
+      { id: 12, question: "[C4] Ketika merancang algoritma prediksi banjir berbasis tinggi muka air sungai di hulu, insinyur perangkat lunak menetapkan aturan: jika tinggi air naik lebih dari 15 cm per jam selama 3 jam berturut-turut, sistem memicu status siaga. Komponen berpikir komputasional yang sedang diterjemahkan ke dalam struktur kondisi percabangan tersebut adalah...", options: ["Pengenalan pola perubahan data deret waktu kritis", "Abstraksi antarmuka pengguna pada aplikasi peringatan warga", "Dekomposisi struktur basis data relasional pemerintah daerah", "Optimasi memori penyimpanan pada mikrokontroler sensor air", "Enkripsi paket data yang dikirim melalui jaringan"], answer: 0 },
+      { id: 13, question: "[C6] Sebuah sekolah ingin memprediksi siswa yang berpotensi mengalami penurunan nilai akademik pada semester genap agar dapat diberikan bimbingan konseling lebih awal. Data yang dimiliki mencakup persentase kehadiran, frekuensi keterlambatan, dan nilai tugas harian. Bagaimana struktur keluaran algoritma prediksi yang paling bermakna dan dapat ditindaklanjuti oleh guru BK?", options: ["Menampilkan daftar seluruh nomor induk siswa acak", "Menghitung rata-rata nilai seluruh kelas tanpa nama", "Mengeluarkan lulus atau tidak lulus mutlak", "Menghasilkan skor risiko disertai faktor pemicu utama", "Menyimpan log aktivitas masuk gerbang sekolah saja"], answer: 3 },
+      { id: 14, question: "[C4] Dalam pengujian model prediksi harga saham, seorang siswa membagi dataset historis tahun 2020–2025 secara acak (80% latih, 20% uji). Akibatnya, model berlatih menggunakan data tahun 2025 untuk memprediksi harga pada tahun 2022, sehingga menghasilkan akurasi semu yang sangat tinggi. Kesalahan metodologis dalam validasi data deret waktu (time-series) tersebut adalah...", options: ["Penggunaan algoritma pembelajaran terawasi untuk data finansial", "Rasio pembagian data latih terlalu kecil ukurannya", "Kurangnya jumlah indikator teknikal pada fitur masukan", "Terjadinya kebocoran data masa depan ke masa lalu", "Tidak dilakukannya pengacakan ulang pada setiap epok"], answer: 3 },
+      { id: 15, question: "[C5] Sebuah perusahaan asuransi menggunakan sistem kecerdasan artifisial untuk memprediksi besaran premi nasabah baru. Dalam audit etika, ditemukan bahwa algoritma memberikan premi lebih mahal kepada pelamar dari kode pos tertentu meskipun riwayat kesehatan dan pekerjaannya sangat baik. Evaluasi paling kritis terhadap sistem prediktif tersebut adalah...", options: ["Sistem bekerja sangat cepat dalam menghitung risiko", "Model melanggengkan bias diskriminatif melalui variabel proksi wilayah", "Kode pos merupakan indikator kesehatan paling akurat", "Algoritma memerlukan pembaruan versi pustaka pemrograman", "Data riwayat kesehatan tidak perlu dimasukkan lagi"], answer: 1 },
+      { id: 16, question: "[C3] Dalam mengevaluasi model prediksi deteksi penipuan transaksi kartu kredit, tim keamanan siber lebih memprioritaskan metrik Recall dibandingkan Precision. Alasan teknis dan bisnis yang mendasari penerapan prioritas metrik tersebut pada kasus penipuan adalah...", options: ["Meminimalkan jumlah transaksi sah yang sempat tertunda", "Memastikan hampir seluruh transaksi penipuan berhasil tertangkap", "Mengurangi beban kerja server saat memproses transaksi", "Mempercepat waktu konfirmasi pembayaran di mesin kasir", "Menghindari pengiriman notifikasi keamanan kepada pemilik kartu"], answer: 1 },
+      { id: 17, question: "[C4] Sebuah tim pengembang membuat purwarupa prediksi konsumsi bahan bakar kendaraan berdasarkan berat muatan dan kecepatan rata-rata. Saat diuji di jalur pegunungan yang menanjak, prediksi meleset jauh dibandingkan saat diuji di jalan tol yang datar. Variabel abstraksi penting yang diabaikan pada pemodelan awal tersebut adalah...", options: ["Warna cat bodi kendaraan dan merek ban", "Jumlah penumpang di dalam kabin pengemudi utama", "Kemiringan elevasi jalan dan hambatan aerodinamika angin", "Jenis bahan bakar yang digunakan stasiun pengisian", "Kapasitas tangki cadangan pada bagian bawah sasis"], answer: 2 },
+      { id: 18, question: "[C6] Anda ditugaskan merancang skema fitur (feature engineering) untuk memprediksi tingkat kepuasan pelanggan pada aplikasi transportasi daring. Data mentah yang tersedia hanyalah stempel waktu pemesanan, waktu penjemputan, dan waktu tiba di tujuan. Fitur turunan baru yang paling informatif untuk dibuat dari data mentah tersebut adalah...", options: ["Selisih waktu tunggu penjemputan dan durasi perjalanan", "Format penulisan tanggal dalam kalender Masehi standar", "Zona waktu server pusat penyimpanan data transaksi", "Jumlah karakter pada kode unik transaksi pelanggan", "Urutan nomor antrean masuk ke dalam basis data"], answer: 0 },
+      { id: 19, question: "[C4] Seorang programmer menulis kode prediksi kelayakan kredit dengan ribuan baris percabangan bersarang (if-else) secara manual untuk setiap kombinasi gaji dan usia. Ketika aturan baru ditambahkan, kode menjadi sulit dipelihara dan sering mengalami galat logika. Transformasi pendekatan komputasional yang tepat untuk mengatasi kerumitan ini adalah...", options: ["Menambah komentar penjelasan di setiap baris kode", "Mengganti aturan manual dengan model pembelajaran mesin terlatih", "Memecah file kode menjadi seratus berkas terpisah", "Mengubah tipe data variabel gaji menjadi string", "Menghapus syarat usia dari kriteria kelayakan kredit"], answer: 1 },
+      { id: 20, question: "[C5] Sebuah kota pintar menerapkan sistem prediksi kebutuhan air bersih harian berdasarkan data populasi dan suhu udara. Namun, setiap akhir pekan dan hari libur nasional, konsumsi air aktual selalu 30% lebih tinggi daripada hasil prediksi model. Langkah penyempurnaan model yang paling efektif untuk mengatasi anomali berulang ini adalah...", options: ["Menambah kapasitas pompa air secara permanen setiap hari", "Melatih ulang model hanya dengan data bulan Januari", "Mengabaikan data konsumsi air pada hari Minggu", "Mengurangi pasokan air bersih setiap hari Jumat", "Menambahkan fitur indikator hari kerja atau akhir pekan"], answer: 4 },
+      { id: 21, question: "[C4] Dalam menyusun algoritma prediksi kelulusan ujian berbasis nilai kuis mingguan, siswa A menyadari bahwa nilai kuis minggu ke-10 memiliki pengaruh jauh lebih besar terhadap nilai akhir dibandingkan kuis minggu ke-1. Jika menggunakan metode rata-rata biasa, prediksi menjadi kurang presisi. Teknik pembobotan algoritmik yang paling sesuai diterapkan adalah...", options: ["Menghapus nilai kuis minggu pertama hingga kelima", "Menyamakan bobot seluruh kuis agar perhitungan adil", "Mengambil nilai tertinggi dari seluruh rangkaian kuis", "Menggunakan rata-rata tertimbang dengan bobot progresif mingguan", "Menggunakan nilai median sebagai satu-satunya acuan prediksi"], answer: 3 },
+      { id: 22, question: "[C3] Sebuah model klasifikasi memprediksi apakah email masuk tergolong spam atau bukan spam. Dari 100 email pengujian, model memprediksi 20 email sebagai spam, namun ternyata 5 di antaranya adalah email penting dari kepala sekolah (False Positive). Dampak langsung dari kesalahan prediksi False Positive pada kasus ini adalah...", options: ["Email spam tetap masuk ke kotak masuk utama", "Email penting pengguna terblokir masuk folder spam", "Kapasitas penyimpanan email menjadi cepat penuh", "Kecepatan pengiriman email keluar mengalami keterlambatan", "Sistem keamanan akun mendeteksi upaya peretasan sandi"], answer: 1 },
+      { id: 23, question: "[C5] Pengembang aplikasi cuaca lokal membandingkan dua pendekatan: pertama, melatih model prediksi dari nol menggunakan data sensor lokal 3 bulan; kedua, melakukan fine-tuning pada model meteorologi global yang sudah terlatih menggunakan data lokal tersebut. Evaluasi paling akurat mengenai kedua pendekatan ini adalah...", options: ["Pendekatan pertama lebih akurat karena murni data lokal", "Pendekatan kedua gagal karena perbedaan bahasa pemrograman", "Keduanya menghasilkan tingkat akurasi yang identik persis", "Pendekatan pertama tidak memerlukan proses pembersihan data", "Pendekatan kedua lebih unggul karena memanfaatkan pola global"], answer: 4 },
+      { id: 24, question: "[C6] Dalam sebuah proyek sains data sekolah, tim Anda harus memprediksi jumlah pengunjung kantin pada jam istirahat agar penjual tidak kelebihan stok makanan. Jika Anda hanya boleh memilih tiga fitur masukan utama untuk efisiensi komputasi, kombinasi fitur paling relevan yang harus dipilih adalah...", options: ["Cuaca hari itu, jadwal ekstrakurikuler, menu spesial", "Warna seragam hari itu, jumlah guru, luas lapangan", "Merek sepatu siswa, jumlah buku perpustakaan, suhu ruang", "Nomor ruang kelas, jumlah papan tulis, tinggi tiang", "Kecepatan internet sekolah, jumlah komputer, warna cat"], answer: 0 },
+      { id: 25, question: "[C4] Model prediksi permintaan taksi daring mengalami penurunan performa drastis pada bulan Maret 2020 ketika kebijakan pembatasan sosial diberlakukan secara mendadak. Dalam istilah pembelajaran mesin dan sistem prediksi, fenomena perubahan hubungan statistik antara variabel masukan dan target akibat kondisi eksternal ekstrem ini disebut...", options: ["Concept drift atau pergeseran konsep pola data", "Syntax error pada penulisan fungsi pemanggilan model", "Hardware bottleneck pada unit pemrosesan grafis server", "Data encryption yang mengamankan privasi lokasi penumpang", "Memory leak akibat perulangan tanpa batas dalam kode"], answer: 0 },
+      { id: 26, question: "[C4] Sebuah tim kreator konten memproduksi video dokumenter pendek dengan alur kerja kolaboratif: manusia menulis kerangka cerita, KA generatif menyusun draf naskah dan ilustrasi latar, lalu manusia menyunting akurasi fakta serta menyelaraskan emosi narasi. Keunggulan utama dari pola kolaborasi manusia dan KA (human-in-the-loop) tersebut adalah...", options: ["Menghilangkan sepenuhnya peran manusia dalam proses kreatif", "Menggabungkan kecepatan generasi KA dengan kurasi kritis manusia", "Menjamin video otomatis viral tanpa strategi distribusi", "Menghemat biaya lisensi perangkat lunak penyuntingan video", "Menghindari perlunya pemeriksaan fakta pada naskah akhir"], answer: 1 },
+      { id: 27, question: "[C5] Seorang desainer grafis menggunakan generator gambar KA untuk membuat maskot komersial perusahaan kliennya dengan memasukkan prompt sederhana tanpa melakukan modifikasi signifikan pada hasil akhir. Ketika perusahaan ingin mendaftarkan hak cipta eksklusif atas maskot tersebut, permohonan ditolak oleh otoritas kekayaan intelektual. Alasan hukum yang paling mendasari penolakan tersebut adalah...", options: ["Gambar digital tidak dapat didaftarkan hak ciptanya", "Penggunaan komputer melanggar undang-undang informasi elektronik", "Ketiadaan kontribusi kreatif manusia yang cukup substansial", "Format berkas gambar tidak memenuhi standar resolusi cetak", "Maskot perusahaan hanya boleh dibuat menggunakan cat air"], answer: 2 },
+      { id: 28, question: "[C3] Dalam memproduksi podcast edukasi sejarah secara kolaboratif menggunakan sintesis suara KA (text-to-speech), seorang siswa menyalin mentah-mentah artikel dari ensiklopedia daring berhak cipta untuk dijadikan naskah yang dibacakan oleh suara KA. Pelanggaran etika dan hukum hak cipta yang terjadi pada proses produksi konten ini adalah...", options: ["Menggunakan suara sintetis untuk konten bertema sejarah", "Mereproduksi karya tulis berhak cipta tanpa izin", "Mengunggah berkas audio ke platform distribusi gratis", "Mengatur tempo bicara suara KA terlalu cepat", "Menyimpan draf naskah di layanan penyimpanan awan"], answer: 1 },
+      { id: 29, question: "[C4] Sebuah agensi berita menggunakan model bahasa besar untuk merangkum laporan keuangan perusahaan menjadi artikel berita singkat secara otomatis. Sebelum diterbitkan, editor menemukan bahwa KA mencantumkan angka kerugian yang sebenarnya tidak ada dalam dokumen sumber. Fenomena kesalahan generasi konten tekstual pada KA yang wajib diwaspadai dalam literasi digital ini disebut...", options: ["Plagiarisme langsung terhadap karya jurnalistik media lain", "Halusinasi KA yang menghasilkan informasi palsu meyakinkan", "Pelanggaran hak cipta atas penggunaan tanda baca", "Enkripsi otomatis pada dokumen laporan keuangan perusahaan", "Kompresi data teks yang menghilangkan paragraf penting"], answer: 1 },
+      { id: 30, question: "[C6] Anda diminta merancang alur produksi kampanye video edukasi anti-perundungan lintas platform (YouTube, Instagram Reels, dan TikTok) bersama tim menggunakan perangkat KA generatif. Strategi produksi dan distribusi multimoda yang paling efektif untuk menjangkau audiens secara optimal adalah...", options: ["Mengunggah video horizontal durasi panjang ke semua platform", "Menggunakan musik berhak cipta populer tanpa lisensi resmi", "Membiarkan KA mengunggah konten otomatis tanpa tinjauan tim", "Membuat satu video induk lalu adaptasi rasio dan durasi", "Menghapus takarir teks agar tampilan video lebih bersih"], answer: 3 },
+      { id: 31, question: "[C5] Seorang musisi menggunakan alat pemisah vokal berbasis KA untuk mengambil suara penyanyi terkenal dari lagu komersial, lalu melatih model kloning suara KA untuk menyanyikan lagu ciptaannya sendiri dan memonetisasinya di platform musik. Evaluasi hukum dan etika terkait hak cipta dan hak terkait (neighboring rights) atas tindakan tersebut adalah...", options: ["Sah sepenuhnya karena lirik dan melodinya baru", "Melanggar hak publisitas dan hak terkait vokal artis", "Diperbolehkan selama mencantumkan nama penyanyi asli", "Tidak melanggar aturan karena diproses oleh mesin", "Bebas royalti jika jumlah pendengar di bawah seribu"], answer: 1 },
+      { id: 32, question: "[C4] Dalam proyek kolaborasi pembuatan komik digital, seorang siswa menghasilkan ilustrasi karakter menggunakan KA dengan gaya visual yang sangat mirip dengan ilustrator komik ternama yang masih aktif berkarya. Meskipun tidak menyalin gambar secara persis, tindakan mengarahkan prompt meniru gaya spesifik seniman hidup menimbulkan persoalan serius dalam literasi digital berupa...", options: ["Eksploitasi identitas artistik dan potensi persaingan tidak sehat", "Penurunan kualitas resolusi gambar saat dicetak fisik", "Kegagalan sistem komputer dalam merender warna gradasi", "Pelanggaran aturan ukuran piksel pada platform komik", "Hilangnya metadata waktu pembuatan berkas gambar digital"], answer: 0 },
+      { id: 33, question: "[C3] Tim redaksi majalah sekolah ingin menggunakan gambar ilustrasi hasil generasi KA pada sampul majalah edisi cetak dan digital. Untuk menerapkan prinsip transparansi dan akuntabilitas dalam literasi digital, praktik terbaik yang harus dicantumkan pada halaman kredit majalah adalah...", options: ["Mengklaim gambar tersebut dilukis manual oleh siswa", "Menyembunyikan informasi alat penyuntingan yang digunakan tim", "Mengosongkan nama pembuat ilustrasi pada kolom kredit", "Menulis nama penyedia layanan internet sebagai pencipta", "Mencantumkan keterangan bahwa ilustrasi dibuat menggunakan KA"], answer: 4 },
+      { id: 34, question: "[C4] Sebuah tim pengembang game indie memanfaatkan KA untuk menghasilkan aset tekstur lingkungan dan efek suara latar, lalu memadukannya dengan pemrograman mekanika permainan serta alur cerita orisinal buatan tim. Dalam konteks hak cipta karya komposit (derivative/collective work), perlindungan hak cipta yang dapat diklaim oleh tim tersebut mencakup...", options: ["Seluruh elemen mentah keluaran KA tanpa pengecualian", "Susunan kreatif, kode program, dan modifikasi orisinal tim", "Kode sumber milik penyedia platform KA generatif", "Hak paten atas algoritma pembelajaran mesin yang dipakai", "Tidak ada satu pun bagian game yang terlindungi"], answer: 1 },
+      { id: 35, question: "[C5] Seorang kreator konten mengunduh musik latar dari pustaka audio berlisensi Creative Commons Attribution (CC BY), lalu menggabungkannya dengan narasi audio buatan KA untuk video ulasan buku yang dimonetisasi di YouTube. Evaluasi kepatuhan hak cipta atas tindakan kreator tersebut adalah...", options: ["Melanggar hak cipta karena video tersebut dimonetisasi", "Ilegal karena lisensi CC melarang penggunaan bersama KA", "Sah selama kreator mencantumkan atribusi pencipta musik", "Wajib membayar royalti bulanan kepada pengembang aplikasi", "Tidak sah jika durasi video melebihi sepuluh menit"], answer: 2 },
+      { id: 36, question: "[C6] Anda memimpin proyek pembuatan modul pembelajaran interaktif multimoda (teks, infografis, dan video simulasi) bersama empat anggota kelompok secara daring. Agar kolaborasi dengan KA berjalan terstruktur, terhindar dari duplikasi, dan terlindungi dari sengketa hak cipta, tata kelola alur kerja yang paling tepat Anda terapkan adalah...", options: ["Membebaskan anggota mengambil aset gambar dari mesin pencari", "Menetapkan standar prompt, verifikasi sumber, dan log aset", "Menyerahkan seluruh penyusunan materi kepada satu alat KA", "Mengabaikan lisensi aset demi mengejar tenggat waktu proyek", "Menyimpan seluruh berkas proyek di perangkat pribadi masing-masing"], answer: 1 },
+      { id: 37, question: "[C4] Ketika menyebarluaskan video kampanye kesehatan masyarakat yang dibuat dengan bantuan avatar presenter virtual KA, seorang kreator sengaja tidak memberi label konten sintetis dan mengklaim presenter tersebut adalah dokter sungguhan. Dampak negatif paling berbahaya dari penyebarluasan konten digital semacam ini terhadap ekosistem informasi adalah...", options: ["Meningkatkan biaya kuota internet bagi para penonton", "Memperlambat algoritma rekomendasi pada platform media sosial", "Mengikis kepercayaan publik dan menyebarkan disinformasi kredensial", "Mengurangi kapasitas penyimpanan server platform berbagi video", "Menyebabkan kerusakan perangkat keras pada ponsel pintar pengguna"], answer: 2 },
+      { id: 38, question: "[C4] Seorang pelajar menggunakan fitur generative fill pada perangkat lunak penyunting foto untuk menghapus objek tiang listrik yang mengganggu pada foto pemandangan alam hasil jepretannya sendiri. Ditinjau dari spektrum kolaborasi manusia-KA dan status hak cipta karya akhir, kedudukan hukum foto tersebut adalah...", options: ["Kehilangan seluruh hak cipta karena disentuh oleh KA", "Hak ciptanya berpindah kepada perusahaan pembuat perangkat lunak", "Menjadi milik umum (public domain) secara otomatis", "Tetap terlindungi hak cipta karena karya dasar manusia", "Tidak boleh dipublikasikan di media sosial mana pun"], answer: 3 },
+      { id: 39, question: "[C5] Sebuah perusahaan penerbitan ingin menerjemahkan novel asing populer ke dalam bahasa Indonesia menggunakan KA penerjemah, lalu menyunting gaya bahasanya dan langsung menjualnya di toko buku tanpa menghubungi penerbit asli. Penilaian yang paling tepat terhadap rencana bisnis penerbitan tersebut berdasarkan hukum hak cipta adalah...", options: ["Inovatif karena memanfaatkan teknologi terjemahan mutakhir secara efisien", "Melanggar hak ekonomi penerjemahan milik pemegang hak cipta", "Diperbolehkan selama nama penulis asli tetap dicantumkan", "Sah apabila hasil suntingan manusia mencapai lima puluh persen", "Tidak melanggar hukum karena bahasa yang digunakan berbeda"], answer: 1 },
+      { id: 40, question: "[C3] Dalam memanfaatkan layanan KA generatif berbasis awan untuk menyusun draf proposal bisnis rahasia perusahaan, langkah literasi keamanan dan privasi data yang paling krusial diperhatikan pengguna adalah...", options: ["Menggunakan jaringan Wi-Fi publik tanpa enkripsi tambahan", "Memasukkan kata sandi akun bank ke dalam prompt", "Membagikan tautan riwayat percakapan kepada publik luas", "Memeriksa kebijakan penggunaan data untuk pelatihan model", "Menyimpan salinan proposal pada komputer warung internet"], answer: 3 },
+      { id: 41, question: "[C4] Sebuah tim pemasaran digital menyebarkan konten promosi produk kecantikan menggunakan testimoni video palsu yang dibuat dengan teknologi deepfake wajah dan suara selebritas tanpa izin. Selain melanggar hak cipta dan hak citra diri, penyebarluasan konten kolaboratif yang disalahgunakan ini juga melanggar prinsip dasar...", options: ["Optimasi mesin pencari (SEO) pada halaman web", "Etika komunikasi digital dan perlindungan konsumen dari penipuan", "Kompresi ukuran berkas video untuk perangkat seluler", "Desain antarmuka pengguna yang ramah bagi penyandang disabilitas", "Manajemen lebar pita jaringan pada jam sibuk"], answer: 1 },
+      { id: 42, question: "[C5] Seorang guru membandingkan dua metode pembuatan bahan ajar video: metode pertama menggunakan rekaman layar dan suara guru sendiri yang disunting dengan pemotong jeda otomatis berbasis KA; metode kedua menggunakan naskah dan avatar KA sepenuhnya tanpa keterlibatan kreatif guru. Dari aspek efektivitas pedagogis dan kejelasan status hak cipta, pilihan yang lebih unggul adalah...", options: ["Metode kedua karena tidak memerlukan waktu perekaman suara", "Metode pertama karena bebas dari kebutuhan penyuntingan", "Keduanya memiliki kelemahan hukum yang sama persis", "Metode kedua karena avatar KA lebih disukai siswa", "Metode pertama karena menjaga autentisitas dan hak cipta"], answer: 4 },
+      { id: 43, question: "[C6] Dalam menyebarluaskan konten infografis interaktif hasil kolaborasi manusia dan KA ke berbagai kanal media sosial, tim komunikasi ingin memastikan metadata hak cipta dan informasi asal-usul konten sintetis tetap melekat meskipun berkas diunduh dan dibagikan ulang oleh warganet. Standar teknis literasi digital yang paling relevan diterapkan pada berkas tersebut adalah...", options: ["Mengubah format berkas gambar menjadi dokumen teks polos", "Menyematkan kredensial asal-usul konten seperti standar C2PA", "Memperkecil resolusi gambar hingga teks tidak terbaca", "Menghapus seluruh informasi EXIF sebelum mengunggah berkas", "Memberi nama berkas dengan deretan angka acak panjang"], answer: 1 },
+      { id: 44, question: "[C4] Seorang penulis naskah menggunakan KA untuk melakukan brainstorming ide alur cerita novel fiksi ilmiah, lalu ia menulis sendiri seluruh dialog, pengembangan karakter, dan narasi bab demi bab. Dalam proses kreatif kolaboratif ini, peran KA ditempatkan secara proporsional sebagai...", options: ["Pengganti penuh hak cipta atas buku yang diterbitkan", "Alat bantu pemantik ide dalam proses kreatif manusia", "Pemilik tunggal royalti penjualan buku di masa depan", "Editor hukum yang menjamin naskah bebas tuntutan", "Penerbit independen yang mendistribusikan buku ke pembaca"], answer: 1 },
+      { id: 45, question: "[C5] Ketika mencari aset musik untuk latar belakang video dokumenter sekolah, seorang siswa menemukan lagu berlisensi Creative Commons Attribution-NonCommercial-NoDerivatives (CC BY-NC-ND). Jika siswa tersebut ingin memotong durasi lagu menjadi 30 detik dan mengubah temponya menggunakan alat audio KA untuk diunggah ke YouTube sekolah yang tidak dimonetisasi, evaluasi tindakan tersebut adalah...", options: ["Sah karena video tidak menghasilkan uang sama sekali", "Bebas dilakukan karena termasuk kegiatan ekstrakurikuler sekolah", "Diperbolehkan asalkan lagu diubah menggunakan teknologi KA", "Sah jika nama pencipta lagu ditulis di akhir", "Melanggar ketentuan NoDerivatives yang melarang pengubahan karya"], answer: 4 },
+      { id: 46, question: "[C4] Dalam produksi konten video multibahasa untuk menjangkau audiens internasional, seorang kreator menggunakan fitur sulih suara otomatis berbasis KA (AI dubbing) yang menyesuaikan gerakan bibir pembicara (lip-sync) pada videonya sendiri. Tantangan literasi digital utama yang harus diverifikasi kreator sebelum menyebarluaskan hasil terjemahan otomatis tersebut adalah...", options: ["Kecepatan pengunggahan berkas ke server luar negeri", "Akurasi nuansa budaya dan ketepatan makna istilah teknis", "Ukuran kapasitas penyimpanan kartu memori kamera perekam", "Jenis huruf yang digunakan pada judul video utama", "Warna latar belakang studio saat proses pengambilan gambar"], answer: 1 },
+      { id: 47, question: "[C3] Seorang siswa mengunduh dataset berisi ribuan foto wajah teman-teman sekolahnya dari media sosial tanpa izin untuk melatih model KA pembuat stiker wajah otomatis yang kemudian dibagikan di grup publik. Tindakan pengumpulan dan pemrosesan data untuk produksi konten digital tersebut melanggar aspek...", options: ["Hak paten perangkat keras kamera ponsel pintar siswa", "Standar kompresi gambar untuk aplikasi pesan instan", "Perlindungan data pribadi dan persetujuan pemilik citra wajah", "Aturan batas maksimal jumlah anggota grup percakapan", "Lisensi penggunaan sistem operasi pada komputer pelatihan"], answer: 2 },
+      { id: 48, question: "[C5] Sebuah media daring menerapkan kebijakan baru: setiap artikel yang dibantu oleh KA wajib melewati tahap verifikasi fakta oleh jurnalis manusia, pemindaian kemiripan teks (plagiarism checker), dan pencantuman catatan transparansi. Evaluasi dampak kebijakan tersebut terhadap kredibilitas media di era informasi digital adalah...", options: ["Menurunkan minat pembaca karena proses penerbitan melambat", "Memperkuat integritas jurnalistik dan memitigasi risiko hukum", "Menghilangkan kebutuhan akan editor senior di ruang redaksi", "Membuat artikel sulit ditemukan oleh algoritma mesin pencari", "Membatasi kreativitas jurnalis dalam menggunakan teknologi baru"], answer: 1 },
+      { id: 49, question: "[C6] Anda diminta menyusun panduan etika kolaborasi manusia dan KA bagi klub jurnalistik dan multimedia di sekolah Anda. Butir aturan paling mendasar yang harus Anda tempatkan sebagai prinsip utama dalam panduan produksi dan distribusi konten tersebut adalah...", options: ["Mengutamakan kuantitas unggahan harian di atas akurasi data", "Manusia memegang kendali penuh dan tanggung jawab akhir", "Melarang seluruh penggunaan alat KA dalam kegiatan klub", "Menggunakan aset internet bebas tanpa memeriksa status lisensi", "Menyembunyikan penggunaan teknologi KA dari pembaca majalah"], answer: 1 },
+      { id: 50, question: "[C4] Dalam menyebarluaskan konten edukasi interaktif hasil kolaborasi manusia dan KA, seorang kreator menyertakan daftar referensi ilmiah terpercaya, tautan sumber terbuka, dan catatan keterbatasan model KA yang digunakan. Praktik penyebarluasan konten digital semacam ini mencerminkan tingkat literasi digital yang matang karena...", options: ["Mendorong audiens berpikir kritis dan memverifikasi informasi", "Memperpanjang durasi membaca agar iklan tampil lebih banyak", "Mengalihkan tanggung jawab kesalahan konten kepada penulis referensi", "Memenuhi syarat minimal jumlah kata pada mesin pencari", "Membuktikan bahwa manusia tidak lagi diperlukan dalam riset"], answer: 0 }
+    ];
+
+    let currentRole = "student";
+    let isAdminLoggedIn = false;
+    let examActive = false;
+    let examSubmitted = false;
+
+    let studentInfo = { name: "", id: "", subject: "" };
+    let currentQuestionIndex = 0;
+    let userAnswers = Array(examQuestions.length).fill(null);
+    let flaggedQuestions = Array(examQuestions.length).fill(false);
+
+    let timeLeftSec = EXAM_DURATION_SEC;
+    let timerInterval = null;
+    let watermarkInterval = null;
+
+    let strikes = 0;
+    let securityLogs = [];
+    let toastTimeout = null;
+    let lastBlurStrikeAt = 0;
+
+    document.addEventListener("DOMContentLoaded", () => {
+      renderIcons();
+      buildVirtualKeyboard();
+      setupSecurityListeners();
+      startWatermarkMotion();
+      renderAdminDashboard();
+    });
+
+    function renderIcons() {
+      if (window.lucide && typeof window.lucide.createIcons === "function") {
+        window.lucide.createIcons();
+      }
+    }
+
+    function showToast(message, type = "info") {
+      const banner = document.getElementById("toastBanner");
+      const msgEl = document.getElementById("toastMessage");
+      const iconEl = document.getElementById("toastIcon");
+
+      msgEl.textContent = message;
+      const iconMap = {
+        info: { name: "info", color: "text-blue-400" },
+        success: { name: "check-circle", color: "text-emerald-400" },
+        warning: { name: "alert-triangle", color: "text-amber-400" },
+        error: { name: "shield-alert", color: "text-red-400" }
+      };
+      const cfg = iconMap[type] || iconMap.info;
+      iconEl.setAttribute("data-lucide", cfg.name);
+      iconEl.className = `w-5 h-5 ${cfg.color} flex-shrink-0`;
+      renderIcons();
+
+      banner.classList.remove("hidden");
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(hideToast, 3500);
+    }
+
+    function hideToast() {
+      document.getElementById("toastBanner").classList.add("hidden");
+    }
+
+    function switchRole(role) {
+      if (examActive && !examSubmitted) {
+        showToast("Tidak dapat berpindah portal saat ujian berlangsung.", "warning");
+        return;
+      }
+
+      currentRole = role;
+      const btnStudent = document.getElementById("btnRoleStudent");
+      const btnAdmin = document.getElementById("btnRoleAdmin");
+      const loginSec = document.getElementById("loginSection");
+      const adminLoginSec = document.getElementById("adminLoginSection");
+      const adminDashSec = document.getElementById("adminDashboardSection");
+      const resultSec = document.getElementById("resultSection");
+
+      resultSec.classList.add("hidden");
+
+      if (role === "student") {
+        btnStudent.className = "px-3 py-1.5 rounded-lg font-semibold transition bg-blue-600 text-white shadow";
+        btnAdmin.className = "px-3 py-1.5 rounded-lg font-semibold transition text-slate-300 hover:text-white";
+        loginSec.classList.remove("hidden");
+        adminLoginSec.classList.add("hidden");
+        adminDashSec.classList.add("hidden");
+      } else {
+        btnAdmin.className = "px-3 py-1.5 rounded-lg font-semibold transition bg-blue-600 text-white shadow";
+        btnStudent.className = "px-3 py-1.5 rounded-lg font-semibold transition text-slate-300 hover:text-white";
+        loginSec.classList.add("hidden");
+        if (isAdminLoggedIn) {
+          adminLoginSec.classList.add("hidden");
+          adminDashSec.classList.remove("hidden");
+          renderAdminDashboard();
+        } else {
+          adminLoginSec.classList.remove("hidden");
+          adminDashSec.classList.add("hidden");
+        }
+      }
+      renderIcons();
+    }
+
+    function handleAdminLogin(e) {
+      e.preventDefault();
+      const passInput = document.getElementById("adminPassword");
+      const errEl = document.getElementById("adminLoginError");
+
+      if (passInput.value === ADMIN_PASS) {
+        isAdminLoggedIn = true;
+        errEl.classList.add("hidden");
+        passInput.value = "";
+        document.getElementById("adminLoginSection").classList.add("hidden");
+        document.getElementById("adminDashboardSection").classList.remove("hidden");
+        renderAdminDashboard();
+        renderIcons();
+        showToast("Berhasil masuk ke Portal Admin.", "success");
+      } else {
+        errEl.textContent = "Password admin salah. Silakan coba lagi.";
+        errEl.classList.remove("hidden");
+      }
+    }
+
+    function handleStartExam(e) {
+      e.preventDefault();
+      const nameVal = document.getElementById("studentName").value.trim();
+      const idVal = document.getElementById("studentId").value.trim();
+      const subjVal = document.getElementById("examSubject").value;
+      const tokenVal = document.getElementById("examToken").value.trim().toUpperCase();
+      const errEl = document.getElementById("loginError");
+
+      if (!nameVal || !idVal) {
+        errEl.textContent = "Nama peserta dan Nomor Ujian / NISN wajib diisi.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      if (tokenVal !== EXAM_TOKEN) {
+        errEl.textContent = "Token ujian tidak valid. Periksa kembali token Anda.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      errEl.classList.add("hidden");
+      studentInfo = { name: nameVal, id: idVal, subject: subjVal };
+      currentQuestionIndex = 0;
+      userAnswers = Array(examQuestions.length).fill(null);
+      flaggedQuestions = Array(examQuestions.length).fill(false);
+      timeLeftSec = EXAM_DURATION_SEC;
+      strikes = 0;
+      lastBlurStrikeAt = 0;
+      securityLogs = [`[${formatClock(new Date())}] Ujian dimulai oleh ${nameVal} (${idVal}). Mode lock aktif.`];
+      examActive = true;
+      examSubmitted = false;
+
+      document.getElementById("roleNav").classList.add("hidden");
+      document.getElementById("loginSection").classList.add("hidden");
+      document.getElementById("examSection").classList.remove("hidden");
+
+      document.getElementById("dispStudentName").textContent = `${nameVal} (${idVal})`;
+      document.getElementById("dispStudentSubj").textContent = `Mata Pelajaran: ${subjVal}`;
+      document.getElementById("wmStudentData").textContent = `${nameVal.toUpperCase()} - ${idVal}`;
+
+      requestFullscreenSafe();
+      renderQuestionGrid();
+      renderQuestion(0);
+      startTimer();
+      renderIcons();
+      showToast("Mode anti-nyontek aktif. Keyboard dinonaktifkan.", "success");
+    }
+
+    function requestFullscreenSafe() {
+      const el = document.documentElement;
+      if (el.requestFullscreen && !document.fullscreenElement) {
+        el.requestFullscreen().catch(() => {});
+      }
+    }
+
+    function startTimer() {
+      clearInterval(timerInterval);
+      updateTimerDisplay();
+      timerInterval = setInterval(() => {
+        if (!examActive || examSubmitted) {
+          clearInterval(timerInterval);
+          return;
+        }
+        timeLeftSec--;
+        updateTimerDisplay();
+        if (timeLeftSec <= 0) {
+          clearInterval(timerInterval);
+          showToast("Waktu ujian telah habis. Jawaban dikumpulkan otomatis.", "warning");
+          submitExam();
+        }
+      }, 1000);
+    }
+
+    function updateTimerDisplay() {
+      const mins = Math.floor(Math.max(0, timeLeftSec) / 60);
+      const secs = Math.max(0, timeLeftSec) % 60;
+      document.getElementById("timerDisplay").textContent =
+        `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+
+    function renderQuestion(index) {
+      currentQuestionIndex = index;
+      const q = examQuestions[index];
+      document.getElementById("currentQuestionNum").textContent = index + 1;
+      document.getElementById("questionText").textContent = q.question;
+
+      const optionsContainer = document.getElementById("optionsContainer");
+      optionsContainer.innerHTML = "";
+      const letters = ["A", "B", "C", "D", "E"];
+
+      q.options.forEach((optText, optIdx) => {
+        const isSelected = userAnswers[index] === optIdx;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `w-full text-left p-4 rounded-xl border transition flex items-center gap-3.5 text-sm ${
+          isSelected
+            ? "bg-blue-50 border-blue-600 text-blue-950 font-semibold shadow-sm"
+            : "bg-white border-slate-200 hover:border-blue-300 hover:bg-slate-50 text-slate-700"
+        }`;
+        btn.onclick = () => selectAnswer(index, optIdx);
+
+        const badge = document.createElement("span");
+        badge.className = `w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+          isSelected ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 border border-slate-300"
+        }`;
+        badge.textContent = letters[optIdx];
+
+        const label = document.createElement("span");
+        label.textContent = optText;
+
+        btn.appendChild(badge);
+        btn.appendChild(label);
+        optionsContainer.appendChild(btn);
+      });
+
+      document.getElementById("btnPrev").disabled = index === 0;
+      document.getElementById("btnNext").disabled = index === examQuestions.length - 1;
+
+      const flagBtn = document.getElementById("btnFlag");
+      const flagText = document.getElementById("flagText");
+      if (flaggedQuestions[index]) {
+        flagBtn.className = "px-4 py-2.5 bg-amber-400 text-slate-950 border border-amber-500 rounded-xl font-bold text-sm transition flex items-center gap-1.5";
+        flagText.textContent = "Ditandai Ragu";
+      } else {
+        flagBtn.className = "px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-300 rounded-xl font-semibold text-sm transition flex items-center gap-1.5";
+        flagText.textContent = "Ragu-ragu";
+      }
+
+      highlightActiveGridButton();
+    }
+
+    function selectAnswer(qIdx, optIdx) {
+      userAnswers[qIdx] = optIdx;
+      renderQuestion(qIdx);
+      renderQuestionGrid();
+    }
+
+    function navigateQuestion(delta) {
+      const nextIdx = currentQuestionIndex + delta;
+      if (nextIdx >= 0 && nextIdx < examQuestions.length) {
+        renderQuestion(nextIdx);
+      }
+    }
+
+    function toggleFlag() {
+      flaggedQuestions[currentQuestionIndex] = !flaggedQuestions[currentQuestionIndex];
+      renderQuestion(currentQuestionIndex);
+      renderQuestionGrid();
+    }
+
+    function renderQuestionGrid() {
+      const grid = document.getElementById("questionGrid");
+      grid.innerHTML = "";
+
+      examQuestions.forEach((_, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.qIndex = idx;
+        btn.textContent = idx + 1;
+        btn.onclick = () => renderQuestion(idx);
+
+        let colorClass = "bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200";
+        if (flaggedQuestions[idx]) {
+          colorClass = "bg-amber-400 text-slate-950 font-bold border border-amber-500";
+        } else if (userAnswers[idx] !== null) {
+          colorClass = "bg-blue-600 text-white font-bold";
+        }
+
+        btn.className = `h-9 rounded-lg text-xs transition flex items-center justify-center ${colorClass}`;
+        grid.appendChild(btn);
+      });
+
+      highlightActiveGridButton();
+    }
+
+    function highlightActiveGridButton() {
+      const buttons = document.querySelectorAll("#questionGrid button");
+      buttons.forEach((b) => {
+        const idx = Number(b.dataset.qIndex);
+        if (idx === currentQuestionIndex) {
+          b.classList.add("ring-2", "ring-slate-900", "ring-offset-1");
+        } else {
+          b.classList.remove("ring-2", "ring-slate-900", "ring-offset-1");
+        }
+      });
+    }
+
+    function toggleVirtualKeyboard() {
+      const panel = document.getElementById("virtualKeyboardPanel");
+      panel.classList.toggle("hidden");
+    }
+
+    function buildVirtualKeyboard() {
+      const container = document.getElementById("vkKeys");
+      const keys = "QWERTYUIOPASDFGHJKLZXCVBNM0123456789".split("");
+      keys.forEach((ch) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = ch;
+        btn.className = "py-2 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg text-slate-700 transition";
+        btn.onclick = () => {
+          const input = document.getElementById("vkTargetInput");
+          input.value += ch;
+        };
+        container.appendChild(btn);
+      });
+
+      const spaceBtn = document.createElement("button");
+      spaceBtn.type = "button";
+      spaceBtn.textContent = "SPASI";
+      spaceBtn.className = "col-span-2 py-2 bg-white hover:bg-blue-50 border border-slate-300 rounded-lg text-slate-700 transition";
+      spaceBtn.onclick = () => {
+        const input = document.getElementById("vkTargetInput");
+        input.value += " ";
+      };
+      container.appendChild(spaceBtn);
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.textContent = "HAPUS";
+      delBtn.className = "col-span-2 py-2 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg text-red-700 transition";
+      delBtn.onclick = () => {
+        const input = document.getElementById("vkTargetInput");
+        input.value = input.value.slice(0, -1);
+      };
+      container.appendChild(delBtn);
+    }
+
+    function startWatermarkMotion() {
+      clearInterval(watermarkInterval);
+      watermarkInterval = setInterval(() => {
+        const wm = document.getElementById("movingWatermarkText");
+        if (!wm || !examActive || examSubmitted) return;
+        const topPct = Math.floor(Math.random() * 65) + 10;
+        const leftPct = Math.floor(Math.random() * 45) + 5;
+        wm.style.top = `${topPct}%`;
+        wm.style.left = `${leftPct}%`;
+      }, 2200);
+    }
+
+    function setupSecurityListeners() {
+      document.addEventListener("contextmenu", (e) => {
+        if (examActive && !examSubmitted) {
+          e.preventDefault();
+          recordViolation("Klik kanan diblokir saat ujian.");
+        }
+      });
+
+      ["copy", "cut", "paste", "selectstart", "dragstart"].forEach((evtName) => {
+        document.addEventListener(evtName, (e) => {
+          if (examActive && !examSubmitted) {
+            e.preventDefault();
+            if (["copy", "cut", "paste"].includes(evtName)) {
+              recordViolation(`Upaya ${evtName} terdeteksi.`);
+            }
+          }
+        });
+      });
+
+      // Menonaktifkan seluruh input papan ketik pada mode ujian
+      ["keydown", "keypress", "keyup"].forEach((evtName) => {
+        document.addEventListener(
+          evtName,
+          (e) => {
+            if (!examActive || examSubmitted) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (evtName === "keydown") {
+              recordViolation(`Keyboard dinonaktifkan: tombol "${e.key}" ditekan saat ujian.`);
+            }
+          },
+          true
+        );
+      });
+
+      // Deteksi berpindah tab atau keluar jendela browser
+      document.addEventListener("visibilitychange", () => {
+        if (examActive && !examSubmitted && document.hidden) {
+          lastBlurStrikeAt = Date.now();
+          recordViolation("Terdeteksi berpindah tab atau menyembunyikan jendela ujian.");
+        }
+      });
+
+      window.addEventListener("blur", () => {
+        if (!examActive || examSubmitted) return;
+        const now = Date.now();
+        if (now - lastBlurStrikeAt > 1200) {
+          lastBlurStrikeAt = now;
+          recordViolation("Fokus keluar dari jendela ujian (pindah aplikasi/tab).");
+        }
+      });
+
+      document.addEventListener("fullscreenchange", () => {
+        if (examActive && !examSubmitted && !document.fullscreenElement) {
+          recordViolation("Keluar dari mode layar penuh (Fullscreen).");
+        }
+      });
+
+      window.addEventListener("beforeunload", (e) => {
+        if (examActive && !examSubmitted) {
+          e.preventDefault();
+          e.returnValue = "";
+        }
+      });
+    }
+
+    function recordViolation(reason) {
+      if (!examActive || examSubmitted) return;
+      strikes++;
+      const logEntry = `[${formatClock(new Date())}] Strike ${strikes}/${MAX_STRIKES}: ${reason}`;
+      securityLogs.push(logEntry);
+
+      const cardBox = document.getElementById("questionCardBox");
+      if (cardBox) cardBox.classList.add("camera-blind-active");
+
+      if (strikes >= MAX_STRIKES) {
+        document.getElementById("securityScreen").classList.add("hidden");
+        document.getElementById("securityScreen").classList.remove("flex");
+        showToast("Batas 3 pelanggaran tercapai. Ujian dikumpulkan otomatis.", "error");
+        submitExam();
+        return;
+      }
+
+      const remaining = MAX_STRIKES - strikes;
+      document.getElementById("securityReason").textContent = reason;
+      document.getElementById("strikeCounter").textContent = `${remaining} / ${MAX_STRIKES}`;
+
+      const overlay = document.getElementById("securityScreen");
+      overlay.classList.remove("hidden");
+      overlay.classList.add("flex");
+      renderIcons();
+    }
+
+    function resumeExam() {
+      const overlay = document.getElementById("securityScreen");
+      overlay.classList.add("hidden");
+      overlay.classList.remove("flex");
+
+      const cardBox = document.getElementById("questionCardBox");
+      if (cardBox) cardBox.classList.remove("camera-blind-active");
+
+      if (document.activeElement && typeof document.activeElement.blur === "function") {
+        document.activeElement.blur();
+      }
+      requestFullscreenSafe();
+    }
+
+    function confirmSubmitExam() {
+      const modal = document.getElementById("submitModal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      renderIcons();
+    }
+
+    function closeSubmitModal() {
+      const modal = document.getElementById("submitModal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    function submitExam() {
+      if (examSubmitted) return;
+      examSubmitted = true;
+      examActive = false;
+      clearInterval(timerInterval);
+      clearInterval(watermarkInterval);
+      closeSubmitModal();
+
+      let correct = 0;
+      examQuestions.forEach((q, idx) => {
+        if (userAnswers[idx] === q.answer) correct++;
+      });
+
+      const total = examQuestions.length;
+      const wrong = total - correct;
+      const score = Math.round((correct / total) * 100);
+      const finishedAt = new Date().toLocaleString("id-ID");
+
+      securityLogs.push(`[${formatClock(new Date())}] Ujian selesai. Skor: ${score}/100.`);
+
+      saveResultRecord({
+        name: studentInfo.name,
+        id: studentInfo.id,
+        subject: studentInfo.subject,
+        correct,
+        wrong,
+        score,
+        strikes,
+        finishedAt,
+        logs: [...securityLogs]
+      });
+
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+
+      document.getElementById("examSection").classList.add("hidden");
+      document.getElementById("roleNav").classList.remove("hidden");
+      document.getElementById("resultSection").classList.remove("hidden");
+
+      document.getElementById("finalScore").textContent = score;
+      document.getElementById("correctCount").textContent = correct;
+      document.getElementById("wrongCount").textContent = wrong;
+
+      const logContainer = document.getElementById("securityLogList");
+      logContainer.innerHTML = securityLogs.map((l) => `<div>${escapeHtml(l)}</div>`).join("");
+      renderIcons();
+    }
+
+    function getSavedResults() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveResultRecord(record) {
+      const list = getSavedResults();
+      list.unshift(record);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+
+    function renderAdminDashboard() {
+      const results = getSavedResults();
+      const totalEl = document.getElementById("statTotalStudents");
+      const avgEl = document.getElementById("statAvgScore");
+      const highEl = document.getElementById("statHighestScore");
+      const lowEl = document.getElementById("statLowestScore");
+
+      if (!totalEl) return;
+
+      if (results.length === 0) {
+        totalEl.textContent = "0";
+        avgEl.textContent = "0";
+        highEl.textContent = "0";
+        lowEl.textContent = "0";
+      } else {
+        const scores = results.map((r) => Number(r.score) || 0);
+        const sum = scores.reduce((a, b) => a + b, 0);
+        totalEl.textContent = results.length;
+        avgEl.textContent = (sum / scores.length).toFixed(1);
+        highEl.textContent = Math.max(...scores);
+        lowEl.textContent = Math.min(...scores);
+      }
+
+      filterAdminTable();
+    }
+
+    function filterAdminTable() {
+      const query = (document.getElementById("searchStudent")?.value || "").trim().toLowerCase();
+      const results = getSavedResults();
+      const filtered = results.filter((r) =>
+        r.name.toLowerCase().includes(query) ||
+        r.id.toLowerCase().includes(query) ||
+        r.subject.toLowerCase().includes(query)
+      );
+
+      const tbody = document.getElementById("adminResultTableBody");
+      const countEl = document.getElementById("recordCount");
+      if (!tbody || !countEl) return;
+
+      countEl.textContent = filtered.length;
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-slate-400">Belum ada data hasil ujian yang sesuai.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map((r) => {
+          const origIdx = results.indexOf(r);
+          return `
+            <tr class="hover:bg-slate-50 transition">
+              <td class="p-4">
+                <div class="font-bold text-slate-800">${escapeHtml(r.name)}</div>
+                <div class="text-slate-500 font-mono text-[11px]">${escapeHtml(r.id)}</div>
+              </td>
+              <td class="p-4">${escapeHtml(r.subject)}</td>
+              <td class="p-4 text-center">
+                <span class="text-emerald-600 font-bold">${r.correct}</span> /
+                <span class="text-red-600 font-bold">${r.wrong}</span>
+              </td>
+              <td class="p-4 text-center font-extrabold text-blue-600 text-sm">${r.score}</td>
+              <td class="p-4">
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  r.strikes > 0 ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"
+                }">${r.strikes} / ${MAX_STRIKES}</span>
+              </td>
+              <td class="p-4 text-slate-500">${escapeHtml(r.finishedAt)}</td>
+              <td class="p-4 text-center no-print">
+                <button type="button" onclick="deleteResult(${origIdx})" class="px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs font-semibold transition">
+                  Hapus
+                </button>
+              </td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+
+    function deleteResult(index) {
+      const list = getSavedResults();
+      if (index >= 0 && index < list.length) {
+        list.splice(index, 1);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        renderAdminDashboard();
+        showToast("Data peserta dihapus.", "info");
+      }
+    }
+
+    function clearAllData() {
+      if (confirm("Hapus seluruh rekap data hasil ujian?")) {
+        localStorage.removeItem(STORAGE_KEY);
+        renderAdminDashboard();
+        showToast("Seluruh data rekap berhasil direset.", "warning");
+      }
+    }
+
+    function exportToCSV() {
+      const results = getSavedResults();
+      if (results.length === 0) {
+        showToast("Tidak ada data untuk diekspor.", "warning");
+        return;
+      }
+
+      const headers = ["Nama", "NISN/No Ujian", "Mata Pelajaran", "Benar", "Salah", "Nilai", "Pelanggaran", "Waktu Selesai"];
+      const rows = results.map((r) => [
+        r.name,
+        r.id,
+        r.subject,
+        r.correct,
+        r.wrong,
+        r.score,
+        r.strikes,
+        r.finishedAt
+      ]);
+
+      const csvContent =
+        "data:text/csv;charset=utf-8," +
+        [headers, ...rows]
+          .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+          .join("\n");
+
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", `rekap_cbt_${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast("File CSV berhasil diunduh.", "success");
+    }
+
+    function printReport() {
+      document.body.classList.add("admin-printing");
+      window.print();
+      setTimeout(() => document.body.classList.remove("admin-printing"), 500);
+    }
+
+    function formatClock(dateObj) {
+      return dateObj.toTimeString().slice(0, 8);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>
